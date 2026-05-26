@@ -1,0 +1,89 @@
+const { test, after, beforeEach } = require('node:test')
+const assert = require('node:assert')
+const mongoose = require('mongoose')
+const supertest = require('supertest')
+const app = require('../app')
+const Blog = require('../models/blog')
+
+const api = supertest(app)
+
+const initialBlogs = [
+  {
+    title: 'React patterns',
+    author: 'Michael Chan',
+    url: 'https://reactpatterns.com/',
+    likes: 7
+  },
+  {
+    title: 'Go To Statement Considered Harmful',
+    author: 'Edsger W. Dijkstra',
+    url: 'http://www.u.arizona.edu/...',
+    likes: 5
+  }
+]
+
+beforeEach(async () => {
+  await Blog.deleteMany({})
+  await Blog.insertMany(initialBlogs)
+})
+
+test('blogs are returned as json and correct count is returned', async () => {
+  const response = await api
+    .get('/api/blogs')
+    .expect(200)
+    .expect('Content-Type', /application\/json/)
+
+  assert.strictEqual(response.body.length, initialBlogs.length)
+})
+
+test('unique identifier property of the blog posts is named id', async () => {
+  const response = await api.get('/api/blogs')
+
+  const firstBlog = response.body[0]
+
+  assert.notStrictEqual(firstBlog.id, undefined)
+  assert.strictEqual(firstBlog._id, undefined)
+  assert.strictEqual(firstBlog.__v, undefined)
+})
+
+test('a valid blog can be added', async () => {
+  const newBlog = {
+    title: 'Async/Await is awesome',
+    author: 'Refactor Master',
+    url: 'https://example.com/async-await',
+    likes: 15
+  }
+
+  await api
+    .post('/api/blogs')
+    .send(newBlog)
+    .expect(201)
+    .expect('Content-Type', /application\/json/)
+
+  const response = await api.get('/api/blogs')
+
+  assert.strictEqual(response.body.length, initialBlogs.length + 1)
+
+  const titles = response.body.map(b => b.title)
+  assert.ok(titles.includes('Async/Await is awesome'))
+})
+
+test('if the likes property is missing from the request, it defaults to 0', async () => {
+  const newBlogMissingLikes = {
+    title: 'Testing default values',
+    author: 'Code Sentinel',
+    url: 'https://example.com/defaults'
+  }
+
+  const response = await api
+    .post('/api/blogs')
+    .send(newBlogMissingLikes)
+    .expect(201)
+    .expect('Content-Type', /application\/json/)
+
+  assert.strictEqual(response.body.likes, 0)
+})
+
+after(async () => {
+  await mongoose.connection.close()
+})
